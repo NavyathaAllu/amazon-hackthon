@@ -1,0 +1,127 @@
+import type { JourneyRecord, RouteOption } from '../types'
+
+export const DEMO_LOCATIONS = [
+  'Jubilee Hills, Hyderabad',
+  'HITEC City, Hyderabad',
+  'Gachibowli, Hyderabad',
+  'Charminar, Hyderabad',
+  'Secunderabad, Hyderabad',
+  'Banjara Hills, Hyderabad',
+]
+
+export const MOCK_ROUTES: RouteOption[] = [
+  {
+    id: 'swift',
+    name: 'Fastest route',
+    tag: 'FASTEST',
+    eta: '28 min',
+    etaMinutes: 28,
+    distanceKm: 18.4,
+    aqi: 86,
+    pm25: 28,
+    pm10: 52,
+    visibilityKm: 8.2,
+    weather: 'Partly cloudy',
+    temperatureC: 29,
+    rating: 'Moderate exposure',
+    assessment: 'Moderate',
+    description: 'A quick trip with moderate traffic-related exposure.',
+    color: '#3478d4',
+    coordinates: [
+      [78.407, 17.432],
+      [78.425, 17.429],
+      [78.439, 17.422],
+      [78.453, 17.419],
+      [78.466, 17.431],
+      [78.482, 17.444],
+    ],
+  },
+  {
+    id: 'clean',
+    name: 'Lower exposure',
+    tag: 'CLEANER AIR',
+    eta: '34 min',
+    etaMinutes: 34,
+    distanceKm: 20.1,
+    aqi: 54,
+    pm25: 16,
+    pm10: 34,
+    visibilityKm: 9.5,
+    weather: 'Clear skies',
+    temperatureC: 28,
+    rating: 'Lower exposure',
+    assessment: 'Lower',
+    description: 'A quieter corridor with lower demo particulate estimates.',
+    color: '#168b78',
+    coordinates: [
+      [78.407, 17.432],
+      [78.416, 17.414],
+      [78.43, 17.405],
+      [78.448, 17.406],
+      [78.463, 17.418],
+      [78.482, 17.444],
+    ],
+  },
+  {
+    id: 'balanced',
+    name: 'Balanced route',
+    tag: 'BALANCED',
+    eta: '31 min',
+    etaMinutes: 31,
+    distanceKm: 19.2,
+    aqi: 68,
+    pm25: 21,
+    pm10: 41,
+    visibilityKm: 8.9,
+    weather: 'Mostly clear',
+    temperatureC: 29,
+    rating: 'Lower-moderate exposure',
+    assessment: 'Good balance',
+    description: 'A practical middle ground between travel time and exposure.',
+    color: '#e39a32',
+    coordinates: [
+      [78.407, 17.432],
+      [78.424, 17.417],
+      [78.441, 17.413],
+      [78.454, 17.421],
+      [78.468, 17.431],
+      [78.482, 17.444],
+    ],
+  },
+]
+
+export const AIR_QUALITY_TREND = [
+  { time: '06:00', pm25: 18, pm10: 33 },
+  { time: '08:00', pm25: 24, pm10: 43 },
+  { time: '10:00', pm25: 21, pm10: 39 },
+  { time: '12:00', pm25: 17, pm10: 32 },
+  { time: '14:00', pm25: 19, pm10: 36 },
+  { time: '16:00', pm25: 23, pm10: 42 },
+  { time: '18:00', pm25: 28, pm10: 50 },
+]
+
+export const MOCK_JOURNEYS: JourneyRecord[] = [
+  {
+    id: 'demo-journey-1',
+    origin: 'Jubilee Hills, Hyderabad',
+    destination: 'HITEC City, Hyderabad',
+    date: 'Today, 9:15 AM',
+    distanceKm: 20.1,
+    routeName: 'Lower exposure',
+  },
+  {
+    id: 'demo-journey-2',
+    origin: 'Banjara Hills, Hyderabad',
+    destination: 'Gachibowli, Hyderabad',
+    date: 'Yesterday, 5:40 PM',
+    distanceKm: 16.8,
+    routeName: 'Balanced route',
+  },
+]
+
+export const DEMO_DIRECTIONS = [
+  'Continue on Jubilee Hills Road',
+  'Keep right toward Road No. 36',
+  'Turn left onto Madhapur Main Road',
+  'Arrive near HITEC City',
+]
