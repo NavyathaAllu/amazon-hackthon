@@ -14,7 +14,10 @@ import type {
   JourneyDraft,
   JourneyRecord,
   Preferences,
+  BackendRoute,
+  RouteRecommendation,
   ResolvedTheme,
+  RoutesResponse,
   ThemePreference,
   VehicleType,
 } from '../types'
@@ -45,12 +48,16 @@ interface AppContextValue {
   preferences: Preferences
   resolvedTheme: ResolvedTheme
   draft: JourneyDraft
-  selectedRouteId: string
+  routes: BackendRoute[]
+  recommendation: RouteRecommendation | null
+  selectedRouteNumber: number | null
   navigationProgress: number
   journeys: JourneyRecord[]
   updatePreferences: (changes: Partial<Preferences>) => void
   setDraft: (draft: JourneyDraft) => void
-  setSelectedRouteId: (routeId: string) => void
+  setSelectedRouteNumber: (routeNumber: number) => void
+  setRouteResults: (response: RoutesResponse) => void
+  clearRouteResults: () => void
   setNavigationProgress: Dispatch<SetStateAction<number>>
   finishJourney: (routeName: string, distanceKm: number) => void
   clearJourneys: () => void
@@ -112,7 +119,9 @@ function readPreferences(): Preferences {
 export function AppProvider({ children }: PropsWithChildren) {
   const [preferences, setPreferences] = useState(readPreferences)
   const [draft, setDraft] = useState(defaultDraft)
-  const [selectedRouteId, setSelectedRouteId] = useState('clean')
+  const [routes, setRoutes] = useState<BackendRoute[]>([])
+  const [recommendation, setRecommendation] = useState<RouteRecommendation | null>(null)
+  const [selectedRouteNumber, setSelectedRouteNumber] = useState<number | null>(null)
   const [navigationProgress, setNavigationProgress] = useState(0)
   const [journeys, setJourneys] = useState(MOCK_JOURNEYS)
   const [systemDark, setSystemDark] = useState(false)
@@ -137,12 +146,34 @@ export function AppProvider({ children }: PropsWithChildren) {
     setPreferences((current) => ({ ...current, ...changes }))
   }, [])
 
+  const setRouteResults = useCallback((response: RoutesResponse) => {
+    setRoutes(response.routes)
+    setRecommendation(response.recommendation)
+    const recommendedRouteNumber = response.recommendation.routeNumber
+    const recommendationExists = response.routes.some(
+      (route) => route.routeNumber === recommendedRouteNumber,
+    )
+    setSelectedRouteNumber(
+      recommendationExists
+        ? recommendedRouteNumber
+        : response.routes[0]?.routeNumber ?? null,
+    )
+    setNavigationProgress(0)
+  }, [])
+
+  const clearRouteResults = useCallback(() => {
+    setRoutes([])
+    setRecommendation(null)
+    setSelectedRouteNumber(null)
+    setNavigationProgress(0)
+  }, [])
+
   const finishJourney = useCallback((routeName: string, distanceKm: number) => {
     setJourneys((current) => [
       {
         id: `journey-${Date.now()}`,
-        origin: draft.origin || 'Jubilee Hills, Hyderabad',
-        destination: draft.destination || 'HITEC City, Hyderabad',
+        origin: draft.origin,
+        destination: draft.destination,
         date: new Intl.DateTimeFormat('en', {
           dateStyle: 'medium',
           timeStyle: 'short',
@@ -169,12 +200,16 @@ export function AppProvider({ children }: PropsWithChildren) {
       preferences,
       resolvedTheme,
       draft,
-      selectedRouteId,
+      routes,
+      recommendation,
+      selectedRouteNumber,
       navigationProgress,
       journeys,
       updatePreferences,
       setDraft,
-      setSelectedRouteId,
+      setSelectedRouteNumber,
+      setRouteResults,
+      clearRouteResults,
       setNavigationProgress,
       finishJourney,
       clearJourneys,
@@ -183,10 +218,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       preferences,
       resolvedTheme,
       draft,
-      selectedRouteId,
+      routes,
+      recommendation,
+      selectedRouteNumber,
       navigationProgress,
       journeys,
       updatePreferences,
+      setRouteResults,
+      clearRouteResults,
       finishJourney,
       clearJourneys,
     ],

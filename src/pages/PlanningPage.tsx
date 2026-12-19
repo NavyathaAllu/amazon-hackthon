@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   CarFront,
   Clock3,
+  LoaderCircle,
   MapPin,
   Navigation,
   ShieldCheck,
@@ -14,6 +15,7 @@ import { PageHeading } from '../components/PageHeading'
 import { RouteMap } from '../components/RouteMap'
 import { DEMO_LOCATIONS } from '../data/mockData'
 import { useAppContext } from '../contexts/AppContext'
+import { fetchRoutes, geocodeLocation } from '../services/api'
 import type { JourneyDraft, RoutePreference, VehicleType } from '../types'
 
 const vehicles: { value: VehicleType; label: string }[] = [
@@ -31,8 +33,15 @@ const preferences: { value: RoutePreference; label: string }[] = [
 
 export function PlanningPage() {
   const navigate = useNavigate()
-  const { draft, setDraft, preferences: appPreferences } = useAppContext()
+  const {
+    draft,
+    setDraft,
+    setRouteResults,
+    clearRouteResults,
+    preferences: appPreferences,
+  } = useAppContext()
   const [formError, setFormError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
 
   function updateDraft<Key extends keyof JourneyDraft>(
     key: Key,
@@ -46,8 +55,9 @@ export function PlanningPage() {
     setDraft({ ...draft, origin: draft.destination, destination: draft.origin })
   }
 
-  function compareRoutes(event: React.FormEvent<HTMLFormElement>) {
+  async function compareRoutes(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (isLoading) return
     if (!draft.origin.trim() || !draft.destination.trim()) {
       setFormError('Add both a starting point and destination to compare routes.')
       return
@@ -56,12 +66,38 @@ export function PlanningPage() {
       setFormError('Choose two different places for your journey.')
       return
     }
-    setDraft({
-      ...draft,
-      origin: draft.origin.trim(),
-      destination: draft.destination.trim(),
-    })
-    navigate('/routes')
+    const originText = draft.origin.trim()
+    const destinationText = draft.destination.trim()
+    setDraft({ ...draft, origin: originText, destination: destinationText })
+    setFormError('')
+    clearRouteResults()
+    setIsLoading(true)
+
+    try {
+      const [origin, destination] = await Promise.all([
+        geocodeLocation(originText),
+        geocodeLocation(destinationText),
+      ])
+      if (
+        origin.latitude === destination.latitude &&
+        origin.longitude === destination.longitude
+      ) {
+        setFormError('Both locations resolve to the same place. Choose different locations.')
+        return
+      }
+
+      const response = await fetchRoutes(origin, destination)
+      setRouteResults(response)
+      navigate('/routes')
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to compare routes. Please try again.',
+      )
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -73,7 +109,7 @@ export function PlanningPage() {
         action={
           <div className="heading-weather">
             <span className="weather-sun">☀</span>
-            <span><strong>29°</strong><small>Hyderabad · Demo weather</small></span>
+            <span><strong>Route conditions</strong><small>Available after comparison</small></span>
           </div>
         }
       />
@@ -82,13 +118,13 @@ export function PlanningPage() {
         <section className="map-card planning-map-card">
           <div className="map-card-top">
             <span className="live-map-label"><span /> ROUTE OVERVIEW</span>
-            <span className="map-neighborhood">HYDERABAD, IN</span>
+            <span className="map-neighborhood">YOUR JOURNEY</span>
           </div>
           <RouteMap className="planning-map" />
           <div className="map-caption">
-            <span><i className="origin-dot" />Start anywhere</span>
-            <span><i className="destination-dot" />Explore your way</span>
-            <span className="map-caption-note">Map & route lines are illustrative demo data</span>
+            <span><i className="origin-dot" />Origin</span>
+            <span><i className="destination-dot" />Destination</span>
+            <span className="map-caption-note">Actual routes appear after comparison</span>
           </div>
         </section>
 
@@ -98,7 +134,7 @@ export function PlanningPage() {
             <div><h2>Where to?</h2><p>Your next journey starts here</p></div>
             <span className="step-count">01 <span>/ 04</span></span>
           </div>
-          <form onSubmit={compareRoutes} noValidate>
+          <form onSubmit={compareRoutes} noValidate aria-busy={isLoading}>
             <div className="location-fields">
               <label className="field-label" htmlFor="origin">FROM</label>
               <div className="location-input-wrap">
@@ -108,6 +144,7 @@ export function PlanningPage() {
                   name="origin"
                   list="demo-locations"
                   autoComplete="off"
+                  disabled={isLoading}
                   placeholder="Enter starting location"
                   value={draft.origin}
                   onChange={(event) => updateDraft('origin', event.target.value)}
@@ -116,6 +153,7 @@ export function PlanningPage() {
               <button
                 type="button"
                 className="swap-locations"
+                disabled={isLoading}
                 onClick={swapLocations}
                 aria-label="Swap start and destination"
                 title="Swap start and destination"
@@ -131,6 +169,7 @@ export function PlanningPage() {
                   name="destination"
                   list="demo-locations"
                   autoComplete="off"
+                  disabled={isLoading}
                   placeholder="Where are you headed?"
                   value={draft.destination}
                   onChange={(event) => updateDraft('destination', event.target.value)}
@@ -149,6 +188,7 @@ export function PlanningPage() {
                   <input
                     id="departure"
                     type="datetime-local"
+                    disabled={isLoading}
                     value={draft.departure}
                     onChange={(event) => updateDraft('departure', event.target.value)}
                   />
@@ -161,6 +201,7 @@ export function PlanningPage() {
                   <select
                     id="vehicle"
                     value={draft.vehicle}
+                    disabled={isLoading}
                     onChange={(event) => updateDraft('vehicle', event.target.value as VehicleType)}
                   >
                     {vehicles.map((vehicle) => (
@@ -172,13 +213,14 @@ export function PlanningPage() {
             </div>
 
             <fieldset className="preference-field">
-              <legend className="field-label">ROUTE PREFERENCE</legend>
+              <legend className="field-label">ROUTE PREFERENCE · API USES ITS RECOMMENDATION</legend>
               <div className="preference-options">
                 {preferences.map((preference) => (
                   <button
                     key={preference.value}
                     className={`preference-option${draft.preference === preference.value ? ' selected' : ''}`}
                     type="button"
+                    disabled={isLoading}
                     aria-pressed={draft.preference === preference.value}
                     onClick={() => updateDraft('preference', preference.value)}
                   >
@@ -189,8 +231,8 @@ export function PlanningPage() {
             </fieldset>
 
             {formError && <p className="form-error" role="alert">{formError}</p>}
-            <button type="submit" className="button button-primary compare-button">
-              Compare routes <ArrowDown size={17} />
+            <button type="submit" className="button button-primary compare-button" disabled={isLoading}>
+              {isLoading ? <>Finding routes <LoaderCircle className="spin" size={17} /></> : <>Compare routes <ArrowDown size={17} /></>}
             </button>
           </form>
           <div className="planner-trust">
@@ -202,8 +244,8 @@ export function PlanningPage() {
 
       <div className="planning-note">
         <span className="note-sparkle"><Sparkles size={15} /></span>
-        <p><strong>A little more awareness goes a long way.</strong> ClearRoute weighs air quality, visibility and weather alongside travel time.</p>
-        <span className="demo-badge-soft">SAMPLE JOURNEY</span>
+        <p><strong>A little more awareness goes a long way.</strong> Route options use backend travel estimates and available environmental readings.</p>
+        <span className="demo-badge-soft">API ROUTES</span>
       </div>
     </div>
   )

@@ -127,7 +127,7 @@ export function AppShell() {
             </div>
           </div>
           <div className="topbar-actions">
-            <span className="demo-pill"><span />{t('demo')}</span>
+            <span className="demo-pill"><span />API route data</span>
             <button
               type="button"
               className="theme-toggle icon-button"
@@ -144,8 +144,8 @@ export function AppShell() {
           <Outlet />
         </main>
         <footer className="app-footer">
-          <span>ClearRoute AI <span className="footer-dot">·</span> Demo environment</span>
-          <span>Environmental context for more mindful journeys</span>
+          <span>ClearRoute AI <span className="footer-dot">·</span> Route comparison</span>
+          <span>Environmental data may be incomplete</span>
         </footer>
       </div>
     </div>

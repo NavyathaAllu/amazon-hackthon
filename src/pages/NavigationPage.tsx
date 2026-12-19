@@ -18,22 +18,30 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { PageHeading } from '../components/PageHeading'
 import { RouteMap } from '../components/RouteMap'
-import { DEMO_DIRECTIONS, MOCK_ROUTES } from '../data/mockData'
 import { useAppContext } from '../contexts/AppContext'
+import {
+  averageMetric,
+  formatDuration,
+  formatMeasurement,
+  getAverageAqi,
+  getDurationSeconds,
+  getRouteName,
+} from '../utils/routes'
 
 export function NavigationPage() {
   const navigate = useNavigate()
   const {
-    selectedRouteId,
+    draft,
+    routes,
+    recommendation,
+    selectedRouteNumber,
     navigationProgress,
     setNavigationProgress,
+    setSelectedRouteNumber,
     finishJourney,
     preferences,
   } = useAppContext()
-  const route = MOCK_ROUTES.find((item) => item.id === selectedRouteId) ?? MOCK_ROUTES[0]
-  const remainingKm = Math.max(0, route.distanceKm * (1 - navigationProgress / 100))
-  const directionIndex = Math.min(Math.floor(navigationProgress / 26), DEMO_DIRECTIONS.length - 1)
-  const etaMinutes = Math.max(1, Math.round(route.etaMinutes * (1 - navigationProgress / 100)))
+  const route = routes.find((item) => item.routeNumber === selectedRouteNumber)
 
   useEffect(() => {
     if (navigationProgress <= 0 || navigationProgress >= 100) return
@@ -43,8 +51,51 @@ export function NavigationPage() {
     return () => window.clearInterval(timer)
   }, [navigationProgress, setNavigationProgress])
 
+  if (!route) {
+    return (
+      <div className="page-wrap navigation-page">
+        <PageHeading
+          eyebrow="ROUTE PREVIEW"
+          title="Your journey, in view"
+          description="Select a route after comparing a journey to preview its geometry and estimates."
+        />
+        <section className="panel route-empty-state" role="status">
+          <h2>No route selected</h2>
+          <p>Turn-by-turn navigation and live location tracking are not provided by the current backend.</p>
+          <button type="button" className="button button-primary" onClick={() => navigate('/')}>
+            Plan a journey
+          </button>
+        </section>
+      </div>
+    )
+  }
+
+  const selectedRoute = route
+  const routeIndex = routes.indexOf(selectedRoute)
+  const routeName = getRouteName(selectedRoute, routeIndex, recommendation?.routeNumber ?? null)
+  const totalSeconds = getDurationSeconds(selectedRoute.duration)
+  const remainingKm = Math.max(0, selectedRoute.distanceKilometers * (1 - navigationProgress / 100))
+  const remainingDuration =
+    totalSeconds === null
+      ? 'Unavailable'
+      : formatDuration(`${Math.round(totalSeconds * (1 - navigationProgress / 100))}s`)
+  const averageAqi = getAverageAqi(selectedRoute.sampledCoordinates)
+  const averageVisibility = averageMetric(
+    selectedRoute.sampledCoordinates,
+    (sample) => sample.weather?.visibilityMeters,
+  )
+  const averagePm25 = averageMetric(
+    selectedRoute.sampledCoordinates,
+    (sample) => sample.airQuality?.pm25MicrogramsPerCubicMeter,
+  )
+  const isComplete = navigationProgress >= 100
+  const alertText =
+    averageAqi.value === null
+      ? 'Air-quality readings are unavailable for this route. No environmental alert can be calculated.'
+      : `Average sampled ${averageAqi.label} is ${Math.round(averageAqi.value)}. This route preview does not provide live alerts.`
+
   function endNavigation() {
-    finishJourney(route.name, route.distanceKm)
+    finishJourney(routeName, selectedRoute.distanceKilometers)
     navigate('/')
   }
 
@@ -52,63 +103,79 @@ export function NavigationPage() {
     setNavigationProgress((current) => Math.min(current + 18, 100))
   }
 
-  const isComplete = navigationProgress >= 100
-  const alertText =
-    route.aqi >= 80
-      ? 'Demo alert: particulate levels may be higher near busy junctions.'
-      : route.visibilityKm < 7
-        ? 'Demo alert: reduced visibility may occur along this route.'
-        : 'Demo advisory: conditions can change; stay aware of your surroundings.'
-
   return (
     <div className="page-wrap navigation-page">
       <PageHeading
-        eyebrow="DEMO NAVIGATION"
-        title={isComplete ? 'You’ve arrived' : 'Your journey, in view'}
-        description={isComplete ? 'Nice work. This simulated trip has reached its destination.' : 'Follow a simulated route and see environmental context along the way.'}
+        eyebrow="ROUTE PREVIEW"
+        title={isComplete ? 'Preview complete' : 'Your journey, in view'}
+        description="Review the selected backend route. Progress controls are simulated."
         action={<span className="navigation-mode-pill"><span /> SIMULATION MODE</span>}
       />
 
       <div className="navigation-workspace">
         <section className="map-card navigation-map-card">
           <div className="map-card-top navigation-map-top">
-            <span className="live-map-label"><span /> {isComplete ? 'JOURNEY COMPLETE' : 'NAVIGATION PREVIEW'}</span>
-            <span className="map-neighborhood">HYDERABAD · DEMO ROUTE</span>
+            <span className="live-map-label"><span /> {isComplete ? 'PREVIEW COMPLETE' : 'ROUTE PREVIEW'}</span>
+            <span className="map-neighborhood">BACKEND ROUTE {selectedRoute.routeNumber}</span>
           </div>
-          <RouteMap className="navigation-map" selectedRouteId={route.id} selectedOnly />
+          <RouteMap
+            className="navigation-map"
+            routes={[selectedRoute]}
+            selectedRouteNumber={selectedRoute.routeNumber}
+            recommendationRouteNumber={recommendation?.routeNumber ?? null}
+          />
           <div className="navigation-map-overlay">
             <span className="turn-icon"><Navigation2 size={20} /></span>
-            <div><small>NEXT INSTRUCTION</small><strong>{isComplete ? 'You have arrived' : DEMO_DIRECTIONS[directionIndex]}</strong></div>
-            <span className="turn-distance">{isComplete ? <Check size={19} /> : <><strong>{Math.max(0.2, remainingKm * 0.34).toFixed(1)}</strong><small>km</small></>}</span>
+            <div>
+              <small>NAVIGATION AVAILABILITY</small>
+              <strong>{isComplete ? 'Route preview ended' : 'Turn-by-turn directions unavailable'}</strong>
+            </div>
+            <span className="turn-distance">
+              {isComplete
+                ? <Check size={19} />
+                : <><strong>{formatMeasurement(remainingKm, 1)}</strong><small>km</small></>}
+            </span>
           </div>
           <div className="map-caption navigation-caption">
-            <span><i className="origin-dot" />{route.name}</span>
-            <span className="map-caption-note">Simulated route · no turn-by-turn service</span>
+            <span><i className="origin-dot" />{routeName}</span>
+            <span className="map-caption-note">Map geometry from backend route samples</span>
           </div>
         </section>
 
         <aside className="navigation-side-panel">
           <div className="nav-eta-card">
-            <div className="nav-eta-top"><span>ARRIVAL IN</span><span className="eta-live-dot"><i /> DEMO</span></div>
-            <div className="nav-eta-time">{isComplete ? 'Arrived' : `${etaMinutes} min`}<small>{isComplete ? 'Destination reached' : `· ~${new Date(2026, 11, 19, 9, etaMinutes).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ETA`}</small></div>
-            <div className="nav-eta-details"><span><RouteIcon size={15} />{remainingKm.toFixed(1)} km left</span><span><Clock3 size={15} />{route.eta} total</span></div>
+            <div className="nav-eta-top"><span>ESTIMATED REMAINING</span><span className="eta-live-dot"><i /> ROUTE DATA</span></div>
+            <div className="nav-eta-time">{isComplete ? 'Preview ended' : remainingDuration}</div>
+            <div className="nav-eta-details">
+              <span><RouteIcon size={15} />{formatMeasurement(remainingKm, 1)} km left</span>
+              <span><Clock3 size={15} />{formatDuration(selectedRoute.duration)} total</span>
+            </div>
           </div>
 
           <div className="progress-card">
-            <div className="progress-heading"><strong>Journey progress</strong><span>{Math.round(navigationProgress)}%</span></div>
+            <div className="progress-heading"><strong>Demo preview progress</strong><span>{Math.round(navigationProgress)}%</span></div>
             <div className="progress-track"><i style={{ width: `${navigationProgress}%` }} /></div>
-            <div className="progress-stops"><span>{navigationProgress > 0 ? 'On your way' : 'Ready to start'}</span><span>HITEC City</span></div>
+            <div className="progress-stops"><span>{draft.origin || 'Origin'}</span><span>{draft.destination || 'Destination'}</span></div>
           </div>
 
           <div className="environment-alert-card">
             <div className="alert-heading"><span><AlertTriangle size={17} /></span><strong>Environmental advisory</strong></div>
             <p>{alertText}</p>
-            <div className="alert-tags"><span><Wind size={13} />AQI {route.aqi} · demo</span><span><Eye size={13} />{route.visibilityKm} km vis.</span></div>
+            <div className="alert-tags">
+              <span><Wind size={13} />{averageAqi.label} {formatMeasurement(averageAqi.value, 0)}</span>
+              <span><Eye size={13} />{formatMeasurement(averageVisibility === null ? null : averageVisibility / 1000, 1, ' km')}</span>
+            </div>
           </div>
 
           <div className="nav-condition-row">
-            <span><Wind size={16} /><small>Air quality</small><strong>{route.rating}</strong></span>
-            <span><Leaf size={16} /><small>Chosen route</small><strong>{route.name}</strong></span>
+            <span>
+              <Wind size={16} /><small>PM2.5 average</small>
+              <strong>{formatMeasurement(averagePm25, 1, ' µg/m³')}</strong>
+            </span>
+            <span>
+              <Leaf size={16} /><small>Route risk</small>
+              <strong>{selectedRoute.riskSummary.riskLevel}</strong>
+            </span>
           </div>
 
           <div className="navigation-actions">
@@ -118,19 +185,35 @@ export function NavigationPage() {
                 className="button button-primary nav-progress-button"
                 onClick={advanceDemo}
               >
-                {navigationProgress > 0 ? <><Play size={16} /> Advance demo</> : <><Play size={16} /> Begin demo</>}
+                {navigationProgress > 0
+                  ? <><Play size={16} /> Advance preview</>
+                  : <><Play size={16} /> Begin preview</>}
                 <ArrowRight size={16} />
               </button>
             )}
             <button type="button" className="button button-secondary nav-end-button" onClick={endNavigation}>
-              <Flag size={16} /> {isComplete ? 'Finish journey' : 'End navigation'}
+              <Flag size={16} /> {isComplete ? 'Finish preview' : 'End preview'}
             </button>
           </div>
-          {preferences.alertsEnabled && <div className="nav-demo-note"><Pause size={13} />Progress also advances automatically every few seconds for the demo.</div>}
-          <button type="button" className="text-button nav-back-link" onClick={() => navigate('/routes')}><ArrowLeft size={15} /> Return to route options <ChevronRight size={14} /></button>
+          {preferences.alertsEnabled && (
+            <div className="nav-demo-note"><Pause size={13} />Progress is simulated and does not use GPS.</div>
+          )}
+          <button
+            type="button"
+            className="text-button nav-back-link"
+            onClick={() => {
+              setSelectedRouteNumber(selectedRoute.routeNumber)
+              navigate('/routes')
+            }}
+          >
+            <ArrowLeft size={15} /> Return to route options <ChevronRight size={14} />
+          </button>
         </aside>
       </div>
-      <div className="navigation-disclaimer"><AlertTriangle size={14} /><span>Simulation only. This prototype does not provide turn-by-turn directions, live traffic, or live environmental alerts.</span></div>
+      <div className="navigation-disclaimer">
+        <AlertTriangle size={14} />
+        <span>Route geometry and estimates are backend data. Directions, GPS tracking, traffic, and live environmental alerts are unavailable.</span>
+      </div>
     </div>
   )
 }

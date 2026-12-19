@@ -1,6 +1,5 @@
 import {
   Activity,
-  ArrowDownRight,
   ArrowUpRight,
   Cloud,
   CloudSun,
@@ -12,36 +11,93 @@ import {
   ThermometerSun,
   Wind,
 } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import { useNavigate } from 'react-router-dom'
 import { PageHeading } from '../components/PageHeading'
-import { MOCK_ROUTES, AIR_QUALITY_TREND } from '../data/mockData'
 import { useAppContext } from '../contexts/AppContext'
-import { assessRoute } from '../utils/environment'
+import {
+  averageMetric,
+  formatMeasurement,
+  getRiskClass,
+  getRouteName,
+  getWeatherDescription,
+} from '../utils/routes'
+
+function describeMeasurement(value: number | null, unit: string) {
+  return value === null ? 'Unavailable from provider' : `Route sample average · ${unit}`
+}
 
 export function AnalysisPage() {
   const navigate = useNavigate()
-  const { selectedRouteId } = useAppContext()
-  const route = MOCK_ROUTES.find((item) => item.id === selectedRouteId) ?? MOCK_ROUTES[0]
-  const assessment = assessRoute(route)
-  const riskClass = assessment.level.toLowerCase()
+  const {
+    routes,
+    recommendation,
+    selectedRouteNumber,
+    setSelectedRouteNumber,
+  } = useAppContext()
+  const route = routes.find((item) => item.routeNumber === selectedRouteNumber)
+  const routeIndex = route ? routes.indexOf(route) : -1
+
+  if (!route) {
+    return (
+      <div className="page-wrap analysis-page">
+        <PageHeading
+          eyebrow="ENVIRONMENTAL INTELLIGENCE"
+          title="The air behind your route"
+          description="Compare a journey first to see the environmental data returned for its routes."
+        />
+        <section className="panel route-empty-state" role="status">
+          <h2>No route selected</h2>
+          <p>Environmental analysis is available after a successful route request.</p>
+          <button type="button" className="button button-primary" onClick={() => navigate('/')}>
+            Plan a journey
+          </button>
+        </section>
+      </div>
+    )
+  }
+
+  const samples = route.sampledCoordinates
+  const averageUsAqi = averageMetric(samples, (sample) => sample.airQuality?.usAqi)
+  const averageEuropeanAqi = averageMetric(samples, (sample) => sample.airQuality?.europeanAqi)
+  const aqi = averageUsAqi ?? averageEuropeanAqi
+  const aqiLabel = averageUsAqi === null ? 'EUROPEAN AQI' : 'US AIR QUALITY INDEX'
+  const pm25 = averageMetric(samples, (sample) => sample.airQuality?.pm25MicrogramsPerCubicMeter)
+  const pm10 = averageMetric(samples, (sample) => sample.airQuality?.pm10MicrogramsPerCubicMeter)
+  const temperature = averageMetric(samples, (sample) => sample.weather?.temperatureCelsius)
+  const humidity = averageMetric(samples, (sample) => sample.weather?.relativeHumidityPercent)
+  const wind = averageMetric(samples, (sample) => sample.weather?.windSpeedKmh)
+  const visibilityMeters = averageMetric(samples, (sample) => sample.weather?.visibilityMeters)
+  const weatherCodes = Array.from(new Set(
+    samples
+      .map((sample) => sample.weather?.weatherCode)
+      .filter((code): code is number => code !== null && code !== undefined),
+  ))
+  const risk = route.riskSummary
+  const isRecommended = recommendation?.routeNumber === route.routeNumber
+  const riskClass = getRiskClass(risk.riskLevel)
+  const routeName = getRouteName(route, routeIndex, recommendation?.routeNumber ?? null)
+  const routeRiskFactors = [
+    {
+      label: 'Pollution exposure factor',
+      value: averageMetric(samples, (sample) => sample.riskAssessment.factorScores.pollution),
+    },
+    {
+      label: 'Visibility risk factor',
+      value: averageMetric(samples, (sample) => sample.riskAssessment.factorScores.visibility),
+    },
+    {
+      label: 'Weather and wind factor',
+      value: averageMetric(samples, (sample) => sample.riskAssessment.factorScores.weatherAndWind),
+    },
+  ]
 
   return (
     <div className="page-wrap analysis-page">
       <PageHeading
         eyebrow="ENVIRONMENTAL INTELLIGENCE"
         title="The air behind your route"
-        description="A closer look at the conditions shaping your journey choice."
-        action={<span className="analysis-source-badge"><Activity size={14} /> RULE-BASED DEMO</span>}
+        description="Environmental measurements and backend risk assessment for this route."
+        action={<span className="analysis-source-badge"><Activity size={14} /> BACKEND DATA</span>}
       />
 
       <div className="analysis-route-strip">
@@ -50,108 +106,152 @@ export function AnalysisPage() {
           <strong>Selected route</strong>
           <span className="route-path-line" />
           <span className="route-point-end" />
-          <span className="analysis-route-name">{route.name}</span>
+          <span className="analysis-route-name">{routeName}</span>
         </div>
-        <span className={`assessment-pill assessment-${riskClass}`}>
-          <i />{assessment.level} exposure
+        <span className={`risk-pill ${riskClass}`}><i />{risk.riskLevel}</span>
+        <span className="demo-label-inline">
+          <Info size={14} />
+          {isRecommended ? 'Backend recommended route' : 'Route recommendation may differ'}
         </span>
-        <span className="demo-label-inline"><Info size={14} /> Sample estimates · not live readings</span>
       </div>
 
       <section className="metric-grid">
         <article className="metric-card metric-aqi">
-          <div className="metric-card-top"><span className="metric-icon"><Wind size={17} /></span><span className="metric-label">AIR QUALITY INDEX</span><span className="metric-trend"><ArrowDownRight size={14} /> DEMO</span></div>
-          <div className="metric-value">{route.aqi}<span className="metric-unit">AQI</span></div>
-          <div className="metric-foot"><span className="metric-status-dot" />Moderate category <span className="metric-divider" />Sample estimate</div>
-          <div className="metric-meter"><i style={{ width: `${Math.min(route.aqi, 100)}%` }} /></div>
+          <div className="metric-card-top"><span className="metric-icon"><Wind size={17} /></span><span className="metric-label">{aqiLabel}</span></div>
+          <div className="metric-value">{formatMeasurement(aqi, 0)}<span className="metric-unit">AQI</span></div>
+          <div className="metric-foot"><span className="metric-status-dot" />{describeMeasurement(aqi, 'AQI')}</div>
+          <div className="metric-meter"><i style={{ width: `${aqi === null ? 0 : Math.min(aqi, 100)}%` }} /></div>
         </article>
         <article className="metric-card">
-          <div className="metric-card-top"><span className="metric-icon violet"><Cloud size={17} /></span><span className="metric-label">FINE PARTICLES</span><span className="metric-trend"><ArrowUpRight size={14} /> PM2.5</span></div>
-          <div className="metric-value">{route.pm25}<span className="metric-unit">µg/m³</span></div>
-          <div className="metric-foot"><span className="metric-status-dot status-violet" />Particulate matter <span className="metric-divider" />Demo estimate</div>
-          <div className="metric-meter meter-violet"><i style={{ width: `${Math.min(route.pm25 * 2, 100)}%` }} /></div>
+          <div className="metric-card-top"><span className="metric-icon violet"><Cloud size={17} /></span><span className="metric-label">FINE PARTICLES</span><span className="metric-trend">PM2.5</span></div>
+          <div className="metric-value">{formatMeasurement(pm25)}<span className="metric-unit">µg/m³</span></div>
+          <div className="metric-foot"><span className="metric-status-dot status-violet" />{describeMeasurement(pm25, 'µg/m³')}</div>
+          <div className="metric-meter meter-violet"><i style={{ width: `${pm25 === null ? 0 : Math.min(pm25 * 2, 100)}%` }} /></div>
         </article>
         <article className="metric-card">
           <div className="metric-card-top"><span className="metric-icon amber"><CloudSun size={17} /></span><span className="metric-label">COARSE PARTICLES</span><span className="metric-trend trend-neutral">PM10</span></div>
-          <div className="metric-value">{route.pm10}<span className="metric-unit">µg/m³</span></div>
-          <div className="metric-foot"><span className="metric-status-dot status-amber" />Roadside estimate <span className="metric-divider" />Demo estimate</div>
-          <div className="metric-meter meter-amber"><i style={{ width: `${Math.min(route.pm10, 100)}%` }} /></div>
+          <div className="metric-value">{formatMeasurement(pm10)}<span className="metric-unit">µg/m³</span></div>
+          <div className="metric-foot"><span className="metric-status-dot status-amber" />{describeMeasurement(pm10, 'µg/m³')}</div>
+          <div className="metric-meter meter-amber"><i style={{ width: `${pm10 === null ? 0 : Math.min(pm10, 100)}%` }} /></div>
         </article>
       </section>
 
       <div className="analysis-main-grid">
         <section className="panel trend-panel">
           <div className="panel-heading">
-            <div><span className="panel-eyebrow">PARTICULATE TREND</span><h2>Air quality through the day</h2><p>Illustrative hourly pattern for the selected corridor</p></div>
-            <span className="chart-period">TODAY · DEMO</span>
+            <div>
+              <span className="panel-eyebrow">ROUTE ENVIRONMENTAL SAMPLES</span>
+              <h2>Measurements along the route</h2>
+              <p>Current provider readings summarized from sampled coordinates</p>
+            </div>
+            <span className="chart-period">{samples.length} SAMPLES</span>
           </div>
-          <div className="chart-legend-row"><span><i className="legend-pm25" /> PM2.5</span><span><i className="legend-pm10" /> PM10</span><small>µg/m³</small></div>
-          <div className="chart-wrap" role="img" aria-label="Demo chart showing illustrative PM2.5 and PM10 trends through the day">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={AIR_QUALITY_TREND} margin={{ top: 10, right: 4, left: -18, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="pm25-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#15a88c" stopOpacity={0.23} /><stop offset="95%" stopColor="#15a88c" stopOpacity={0} /></linearGradient>
-                  <linearGradient id="pm10-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#81b7e9" stopOpacity={0.2} /><stop offset="95%" stopColor="#81b7e9" stopOpacity={0} /></linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 5" vertical={false} stroke="var(--chart-grid)" />
-                <XAxis dataKey="time" tickLine={false} axisLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} dy={9} />
-                <YAxis tickLine={false} axisLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} />
-                <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, color: 'var(--text)' }} />
-                <Legend verticalAlign="top" height={0} content={() => null} />
-                <Area type="monotone" dataKey="pm10" name="PM10" stroke="#82b4e4" strokeWidth={2} fill="url(#pm10-fill)" />
-                <Area type="monotone" dataKey="pm25" name="PM2.5" stroke="#13a98b" strokeWidth={2.5} fill="url(#pm25-fill)" />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="route-environment-summary">
+            <div><span>Weather codes</span><strong>{weatherCodes.length ? weatherCodes.map(getWeatherDescription).join(', ') : 'Unavailable'}</strong></div>
+            <div><span>PM2.5 average</span><strong>{formatMeasurement(pm25, 1, ' µg/m³')}</strong></div>
+            <div><span>PM10 average</span><strong>{formatMeasurement(pm10, 1, ' µg/m³')}</strong></div>
           </div>
-          <div className="chart-footnote"><span><Info size={13} />Sample trend only. No monitoring station feed is connected.</span><span>Source: ClearRoute demo dataset</span></div>
+          <div className="chart-footnote">
+            <span><Info size={13} />Hourly history is unavailable; the backend returns current readings at route samples.</span>
+          </div>
         </section>
 
         <section className="panel insight-panel">
           <div className="insight-top">
             <span className="insight-symbol"><Sparkles size={18} /></span>
-            <span className="insight-overline">CLEARROUTE INSIGHT</span>
-            <span className={`assessment-pill assessment-${riskClass}`}><i />{assessment.level}</span>
+            <span className="insight-overline">BACKEND RISK ASSESSMENT</span>
+            <span className={`risk-pill ${riskClass}`}><i />{risk.riskLevel}</span>
           </div>
-          <h2>Why this route?</h2>
+          <h2>Route risk summary</h2>
           <p className="insight-intro">
-            A transparent, rule-based demo assessment for <strong>{route.name.toLowerCase()}</strong>. This is not an AI model or a live environmental reading.
+            {recommendation?.basis ?? recommendation?.message ?? 'No recommendation basis was returned.'}
           </p>
           <div className="insight-score-row">
-            <div className="score-gauge"><strong>{assessment.score}</strong><small>DEMO SCORE</small></div>
-            <div><strong>{assessment.level} exposure</strong><small>Lower is better in this illustrative score.</small></div>
+            <div className="score-gauge">
+              <strong>{risk.averageRiskScore === null ? '—' : risk.averageRiskScore.toFixed(1)}</strong>
+              <small>AVG RISK</small>
+            </div>
+            <div>
+              <strong>Maximum {formatMeasurement(risk.maximumRiskScore, 1)} / 100</strong>
+              <small>Data completeness {formatMeasurement(risk.dataCompletenessPercent, 0, '%')}</small>
+            </div>
           </div>
           <div className="factor-list">
-            {assessment.factors.map((factor, index) => (
-              <div key={factor} className="factor-row"><span className="factor-number">0{index + 1}</span><span>{factor}</span><i /></div>
+            {routeRiskFactors.map((factor, index) => (
+              <div key={factor.label} className="factor-row">
+                <span className="factor-number">0{index + 1}</span>
+                <span>{factor.label}</span>
+                <strong>{formatMeasurement(factor.value, 1)}</strong>
+              </div>
             ))}
           </div>
-          <div className="insight-recommendation"><Leaf size={16} /><span><strong>Consider the lower-exposure option</strong> if reducing particulate exposure is your priority.</span></div>
-          <button type="button" className="text-button insight-link" onClick={() => navigate('/routes')}>Compare alternatives <ArrowUpRight size={15} /></button>
+          <div className="insight-recommendation">
+            <Leaf size={16} />
+            <span>{recommendation?.disclaimer ?? 'Environmental estimates may be incomplete.'}</span>
+          </div>
+          <button
+            type="button"
+            className="text-button insight-link"
+            onClick={() => navigate('/routes')}
+          >
+            Compare alternatives <ArrowUpRight size={15} />
+          </button>
         </section>
       </div>
 
       <section className="conditions-grid">
         <article className="condition-card">
-          <div className="condition-card-head"><span className="condition-icon sky"><ThermometerSun size={18} /></span><div><span>WEATHER</span><strong>{route.weather}</strong></div></div>
-          <div className="condition-stats"><span><strong>{route.temperatureC}°C</strong><small>Temperature</small></span><span><strong>62%</strong><small>Humidity · demo</small></span><span><strong>12 km/h</strong><small>Wind · demo</small></span></div>
-          <small className="data-foot">Illustrative weather values · not a forecast</small>
+          <div className="condition-card-head">
+            <span className="condition-icon sky"><ThermometerSun size={18} /></span>
+            <div><span>WEATHER</span><strong>{weatherCodes.length ? weatherCodes.map(getWeatherDescription).join(', ') : 'Unavailable'}</strong></div>
+          </div>
+          <div className="condition-stats">
+            <span><strong>{formatMeasurement(temperature, 1, '°C')}</strong><small>Temperature avg</small></span>
+            <span><strong>{formatMeasurement(humidity, 0, '%')}</strong><small>Humidity avg</small></span>
+            <span><strong>{formatMeasurement(wind, 1, ' km/h')}</strong><small>Wind avg</small></span>
+          </div>
+          <small className="data-foot">Averages of available route sample readings</small>
         </article>
         <article className="condition-card">
-          <div className="condition-card-head"><span className="condition-icon teal"><Eye size={18} /></span><div><span>VISIBILITY & FOG</span><strong>{route.visibilityKm} km visibility</strong></div></div>
-          <div className={`visibility-notice${route.visibilityKm < 5 ? ' notice-warn' : ''}`}><span className="visibility-meter"><i style={{ width: `${Math.min(route.visibilityKm * 10, 100)}%` }} /></span><strong>{route.visibilityKm < 5 ? 'Reduced visibility in demo' : 'No fog signal in demo data'}</strong></div>
-          <small className="data-foot">Visibility estimate · sample data</small>
+          <div className="condition-card-head">
+            <span className="condition-icon teal"><Eye size={18} /></span>
+            <div><span>VISIBILITY</span><strong>{formatMeasurement(visibilityMeters === null ? null : visibilityMeters / 1000, 1, ' km')}</strong></div>
+          </div>
+          <div className="visibility-notice">
+            <span className="visibility-meter"><i style={{ width: `${visibilityMeters === null ? 0 : Math.min(visibilityMeters / 100, 100)}%` }} /></span>
+            <strong>{visibilityMeters === null ? 'Unavailable from provider' : 'Route sample average'}</strong>
+          </div>
+          <small className="data-foot">No visibility estimate is added when missing</small>
         </article>
         <article className="condition-card">
-          <div className="condition-card-head"><span className="condition-icon green"><ShieldAlert size={18} /></span><div><span>ROAD CONDITIONS</span><strong>Demo corridor status</strong></div></div>
-          <div className="road-status"><span className="road-status-dot" /><strong>Typical flow</strong><span>·</span><span>No closure data connected</span></div>
-          <small className="data-foot">No live traffic or incident feed is connected</small>
+          <div className="condition-card-head">
+            <span className="condition-icon green"><ShieldAlert size={18} /></span>
+            <div><span>DATA COVERAGE</span><strong>{formatMeasurement(risk.scoredSampleCoveragePercent, 0, '%')} scored</strong></div>
+          </div>
+          <div className="road-status">
+            <span className="road-status-dot" />
+            <strong>{risk.classifiableSampleCount} / {risk.sampleCount} samples scored</strong>
+          </div>
+          <small className="data-foot">Traffic and road incidents are not provided</small>
         </article>
       </section>
 
-      <div className="analysis-bottom-note"><Info size={15} /><span>Every value on this screen is sample demo data. Sources, station coverage and live confidence are not available in this prototype.</span></div>
+      <div className="analysis-bottom-note">
+        <Info size={15} />
+        <span>Environmental values are averages of available backend samples. Missing provider data is shown as unavailable; risk assessment is provided by the backend.</span>
+      </div>
       <div className="analysis-actions">
         <button type="button" className="button button-secondary" onClick={() => navigate('/routes')}>Back to routes</button>
-        <button type="button" className="button button-primary" onClick={() => { navigate('/navigation') }}>Start navigation <ArrowUpRight size={16} /></button>
+        <button
+          type="button"
+          className="button button-primary"
+          onClick={() => {
+            setSelectedRouteNumber(route.routeNumber)
+            navigate('/navigation')
+          }}
+        >
+          Start route preview <ArrowUpRight size={16} />
+        </button>
       </div>
     </div>
   )
